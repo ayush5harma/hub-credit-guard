@@ -14,5 +14,7 @@ shows money owed, it scales every dyno to zero.
 - A red run means it stopped the dynos (exit 2), could not (exit 3), could not
   read the account (exit 4) or the token was refused (exit 5).
 - After a stop, start the hub again with `heroku ps:scale web=1 -a <app>`.
+- The run's log says only the verdict, because this repository is public; for
+  the figures run the script on your own machine with `--dry-run`.
 - Try it without changing anything: Actions > Heroku credit guard > Run workflow,
   with "Report only" ticked.

@@ -3,8 +3,16 @@
 # credit is used up, so the card on the account is never charged.
 #
 # The code it runs is pinned to one commit below: change that line to update it.
-# Private on purpose: GitHub switches scheduled workflows off in a public
-# repository after 60 days without activity.
+# Public, because this account's private repositories could not start a job on
+# 2026-12-27 ("recent account payments have failed or your spending limit needs
+# to be increased"), and a guard that sometimes does not run is no guard. Two
+# things follow from being public:
+#   - the log is public, so the run prints its verdict and none of the script's
+#     own lines (they carry the credit balance and app names);
+#   - GitHub switches scheduled workflows off after 60 days without repository
+#     activity, so the last step re-enables this workflow on every run. That
+#     this resets the 60 days was not measured: GitHub also sends an email
+#     before it switches a workflow off.
 name: Heroku credit guard
 
 on:
@@ -20,6 +28,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: heroku-credit-guard
@@ -49,4 +58,21 @@ jobs:
         run: |
           args=()
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          node hosting/credit-guard.mjs "${args[@]}"
+          set +e
+          node hosting/credit-guard.mjs "${args[@]}" > /dev/null 2>&1
+          code=$?
+          case "$code" in
+            0) echo "OK: inside the credit, nothing changed" ;;
+            2) echo "STOP: the credit is nearly used; dynos stopped (or would be, in a dry run)" ;;
+            3) echo "STOP FAILED: something is still running or an add-on remains; look at the account now" ;;
+            4) echo "PROBLEM: the account could not be read well enough to decide; nothing changed" ;;
+            5) echo "PROBLEM: Heroku refused the token; nothing changed" ;;
+            *) echo "PROBLEM: the guard ended with code $code" ;;
+          esac
+          echo "For the figures, run it on your own machine with --dry-run."
+          exit "$code"
+      - name: Keep this scheduled workflow switched on
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/credit-guard.yml/enable"
