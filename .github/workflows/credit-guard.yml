@@ -1,0 +1,52 @@
+# Runs hosting/credit-guard.mjs from the public claude-for-safari repository every
+# six hours. It stops every dyno on the Heroku account before the prepaid student
+# credit is used up, so the card on the account is never charged.
+#
+# The code it runs is pinned to one commit below: change that line to update it.
+# Private on purpose: GitHub switches scheduled workflows off in a public
+# repository after 60 days without activity.
+name: Heroku credit guard
+
+on:
+  schedule:
+    # Every 6 hours, off the hour, when GitHub's queue is shorter.
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report only, change nothing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: heroku-credit-guard
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ayush5harma/claude-for-safari
+          ref: 86eaba24b983d21e3247716c17d4945560c6da3c
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Check the credit, and stop the dynos before it runs out
+        env:
+          HEROKU_GUARD_TOKEN: ${{ secrets.HEROKU_GUARD_TOKEN }}
+          # Unset repository variables arrive empty, which means the default.
+          CREDIT_MONTHLY_CENTS: ${{ vars.CREDIT_MONTHLY_CENTS }}
+          CREDIT_MARGIN_HOURS: ${{ vars.CREDIT_MARGIN_HOURS }}
+          CREDIT_TITLE_MATCH: ${{ vars.CREDIT_TITLE_MATCH }}
+          # Empty on the schedule, so a scheduled run acts.
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          node hosting/credit-guard.mjs "${args[@]}"
